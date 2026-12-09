@@ -9,8 +9,8 @@ Standard library only: no pip install needed.
 
 Config comes from environment variables (see README.md):
   COURSE        default PHYS131
-  SECTION       default 0105
-  TERM          default 202701  (Spring 2027; format YYYYMM, 01=Spring, 08=Fall)
+  SECTION       default 0104,0105  (comma list)
+  TERM_CODE     default 202701  (Spring 2027; format YYYYMM, 01=Spring, 08=Fall)
   NOTIFY        comma list of: ntfy, email, twilio      (default: ntfy)
   ALERT_ON_WAITLIST_DROP  "1" to also alert when the waitlist shrinks (loop mode only)
 
@@ -37,8 +37,8 @@ import urllib.request
 from email.mime.text import MIMEText
 
 COURSE = os.getenv("COURSE", "PHYS131").upper()
-SECTION = os.getenv("SECTION", "0105")
-TERM = os.getenv("TERM", "202701")
+SECTIONS = [x.strip() for x in os.getenv("SECTION", "0104,0105").split(",") if x.strip()]
+TERM = os.getenv("TERM_CODE", "202701")
 
 SECTIONS_URL = f"https://app.testudo.umd.edu/soc/{TERM}/sections?courseIds={COURSE}"
 REGISTER_URL = "https://app.testudo.umd.edu/"
@@ -93,8 +93,9 @@ def parse_section(html: str, section: str) -> dict:
     return info
 
 
-def check() -> dict:
-    return parse_section(fetch_html(SECTIONS_URL), SECTION)
+def check_all() -> dict:
+    html = fetch_html(SECTIONS_URL)
+    return {sec: parse_section(html, sec) for sec in SECTIONS}
 
 
 # ---------------------------------------------------------------- notifiers
@@ -158,49 +159,46 @@ def fmt(info: dict) -> str:
             + (f", holdfile {info['holdfile']}" if info.get("holdfile") is not None else ""))
 
 
-def alert_open(info: dict):
-    send(f"{COURSE} {SECTION}: {info['open']} seat(s) OPEN",
+def alert_open(sec: str, info: dict):
+    send(f"{COURSE} {sec}: {info['open']} seat(s) OPEN",
          f"{fmt(info)}. Register now: {REGISTER_URL}")
 
 
 def main():
     args = sys.argv[1:]
     if "--test" in args:
-        send(f"Seat watcher test ({COURSE} {SECTION})", "If you got this, alerts work.")
+        send(f"Seat watcher test ({COURSE} {', '.join(SECTIONS)})", "If you got this, alerts work.")
         return
 
     if "--loop" in args:
         i = args.index("--loop")
         interval = int(args[i + 1]) if i + 1 < len(args) else 120
         interval = max(interval, 60)  # be polite to Testudo
-        last = None
-        print(f"Watching {COURSE} {SECTION} (term {TERM}) every {interval}s. Ctrl+C to stop.")
+        lasts = {}
+        print(f"Watching {COURSE} {', '.join(SECTIONS)} (term {TERM}) every {interval}s. Ctrl+C to stop.")
         while True:
             try:
-                info = check()
-                print(time.strftime("%H:%M:%S"), fmt(info), flush=True)
-                was_open = last is not None and last["open"] > 0
-                if info["open"] > 0 and not was_open:
-                    alert_open(info)
-                elif (os.getenv("ALERT_ON_WAITLIST_DROP") == "1" and last
-                      and info["waitlist"] is not None and last["waitlist"] is not None
-                      and info["waitlist"] < last["waitlist"]):
-                    send(f"{COURSE} {SECTION}: waitlist moved",
-                         f"Waitlist {last['waitlist']} -> {info['waitlist']}. {fmt(info)}")
-                last = info
+                for sec, info in check_all().items():
+                    last = lasts.get(sec)
+                    print(time.strftime("%H:%M:%S"), sec, fmt(info), flush=True)
+                    was_open = last is not None and last["open"] > 0
+                    if info["open"] > 0 and not was_open:
+                        alert_open(sec, info)
+                    elif (os.getenv("ALERT_ON_WAITLIST_DROP") == "1" and last
+                          and info["waitlist"] is not None and last["waitlist"] is not None
+                          and info["waitlist"] < last["waitlist"]):
+                        send(f"{COURSE} {sec}: waitlist moved",
+                             f"Waitlist {last['waitlist']} -> {info['waitlist']}. {fmt(info)}")
+                    lasts[sec] = info
             except Exception as e:
                 print(time.strftime("%H:%M:%S"), "check failed:", e, file=sys.stderr, flush=True)
             time.sleep(interval)
 
     # single check (GitHub Actions mode)
-    info = check()
-    print(f"{COURSE} {SECTION} term {TERM}: {fmt(info)}")
-    if info["open"] > 0:
-        alert_open(info)
-    out = os.getenv("GITHUB_OUTPUT")
-    if out:
-        with open(out, "a") as f:
-            f.write(f"open={info['open']}\n")
+    for sec, info in check_all().items():
+        print(f"{COURSE} {sec} term {TERM}: {fmt(info)}")
+        if info["open"] > 0:
+            alert_open(sec, info)
 
 
 if __name__ == "__main__":
