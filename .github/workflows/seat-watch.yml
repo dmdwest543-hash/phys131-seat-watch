@@ -1,0 +1,44 @@
+name: PHYS131 0105 seat watch
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # every 5 min (GitHub's minimum; runs can lag a few minutes)
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+    inputs:
+      test:
+        description: "Send a test text instead of checking"
+        type: boolean
+        default: false
+
+concurrency:
+  group: seat-watch
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      COURSE: PHYS131
+      SECTION: "0105"
+      TERM: "202701"
+      NOTIFY: ${{ vars.NOTIFY || 'ntfy' }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      SMS_TO: ${{ secrets.SMS_TO }}
+      TWILIO_SID: ${{ secrets.TWILIO_SID }}
+      TWILIO_TOKEN: ${{ secrets.TWILIO_TOKEN }}
+      TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
+      TWILIO_TO: ${{ secrets.TWILIO_TO }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Send test notification
+        if: ${{ inputs.test }}
+        run: python seat_watch.py --test
+      - name: Check seats
+        if: ${{ !inputs.test }}
+        run: python seat_watch.py
