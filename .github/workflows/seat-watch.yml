@@ -1,4 +1,4 @@
-name: PHYS131 0105 seat watch
+name: PHYS131 0104+0105 seat watch
 
 on:
   schedule:
@@ -20,8 +20,8 @@ jobs:
     timeout-minutes: 3
     env:
       COURSE: PHYS131
-      SECTION: "0105"
-      TERM: "202701"
+      SECTION: "0104,0105"
+      TERM_CODE: "202701"
       NOTIFY: ${{ vars.NOTIFY || 'ntfy' }}
       NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
       SMTP_USER: ${{ secrets.SMTP_USER }}
